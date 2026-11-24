@@ -1,6 +1,6 @@
-# Sklep komputerowy - Lab 06 (Next.js)
+# Sklep komputerowy - Lab 06-07 (Next.js)
 
-Projekt zaliczeniowy z przedmiotu **Programowanie back-end**, laboratorium 6
+Projekt zaliczeniowy z przedmiotu **Programowanie back-end**, laboratoria 6 i 7
 (Politechnika Krakowska im. Tadeusza Kościuszki, Wydział Mechaniczny, Katedra
 Informatyki Stosowanej M-07).
 
@@ -74,7 +74,9 @@ deterministycznie, seed w `lib/products/seed.ts`). Żeby wygenerować je od nowa
 npm run generate-data
 ```
 
-## Wynik realnych sprawdzeń (ten projekt, ta maszyna)
+## Wynik realnych sprawdzeń Lab 06 (stan z Lab 06)
+
+Aktualne wyniki po Lab 07 - patrz sekcja "Lab 07" niżej.
 
 - `npm run lint` - **0 błędów**, 2 ostrzeżenia `@next/next/no-img-element`
   (celowe, patrz niżej).
@@ -103,24 +105,25 @@ odstępstwo od reguły lint `@next/next/no-img-element`, nie przeoczenie.
 ## Architektura: podział serwer/klient
 
 - `lib/products/core.ts` - czysta logika repozytorium (filtrowanie,
-  sortowanie, odczyt `data/products.json`), bez zależności od React/Next.
+  sortowanie, odczyt `data/products.json`; od Lab 07 fabryka
+  `createJsonProductRepository`), bez zależności od React/Next.
   Testowalna bezpośrednio pod `node --test`.
 - `lib/products/repository.ts` - cienki wrapper nad `core.ts` z `import
   "server-only"` na górze - próba zaimportowania go w komponencie klienckim
   (`"use client"`) zakończy się błędem kompilacji. Tego modułu używają
-  `app/product-list/page.tsx` (Server Component) i `app/api/products/route.ts`
+  `app/product-list/(catalog)/page.tsx` i `app/product-list/[id]/page.tsx` (Server Components) i `app/api/products/route.ts`
   (Route Handler) - **ten sam** moduł, bez dodatkowego żądania HTTP strony do
   własnego API.
-- `app/product-list/page.tsx` nie ma `"use client"` - jest Server Component,
+- `app/product-list/(catalog)/page.tsx` (od Lab 07 w grupie tras) nie ma `"use client"` - jest Server Component,
   wykonuje się wyłącznie na serwerze, do przeglądarki trafia już wyrenderowany
   HTML plus dane potrzebne do ewentualnej hydracji - **nie** cały
   `data/products.json`.
-- `app/product-list/error.tsx` **musi** być komponentem klienckim (`"use
+- `app/product-list/(catalog)/error.tsx` **musi** być komponentem klienckim (`"use
   client"` na górze pliku) - to wymóg granic błędów w App Routerze (błąd musi
   być złapany po stronie klienta, żeby można było wywołać `retry()` bez
   przeładowania całej strony).
 
-## Odpowiedzi na pytania "Do wyjaśnienia" z instrukcji
+## Odpowiedzi na pytania "Do wyjaśnienia" z instrukcji Lab 06
 
 **`page.tsx` vs `layout.tsx`.** `page.tsx` to zawartość unikalna dla danej
 trasy (liść drzewa routingu) - renderuje się od nowa przy każdej nawigacji do
@@ -221,6 +224,107 @@ mechanizm niż błąd przechwycony w czasie działania serwera przez
    jako trasa dynamiczna (`ƒ`), więc zachowanie jest analogiczne - różnica
    względem dev to głównie brak narzutu kompilacji on-demand.
 
+## Lab 07 - trasy dynamiczne, filtry w URL, aktywna nawigacja
+
+Środowisko bez zmian względem Lab 06 (żadna zależność nie została dodana ani
+zaktualizowana): Node.js v24.22.2, npm 11.19.1, Next.js 16.4.5, React 19.2.8,
+TypeScript 5.9.3, ESLint 9. Cache Components i React Compiler wyłączone.
+
+### Trasy
+
+| Trasa | Plik | Renderowanie (`next build`) |
+|---|---|---|
+| `/product-list` | `app/product-list/(catalog)/page.tsx` | ƒ dynamiczna (`searchParams`) |
+| `/product-list/[id]` | `app/product-list/[id]/page.tsx` | ● id 1-6 prerenderowane, pozostałe przy żądaniu |
+| brak produktu | `app/product-list/[id]/not-found.tsx` | `notFound()` |
+| awaria szczegółów | `app/product-list/[id]/error.tsx` | granica błędu (komponent kliencki) |
+
+`(catalog)` to grupa tras - nie zmienia adresu. Dzięki niej `loading.tsx` i
+`error.tsx` katalogu nie obejmują strony szczegółów (patrz `docs/lab-07.md`, pyt. 3).
+
+### Kontrakt URL katalogu
+
+| Parametr | Wartości | Brak | Pusty / nieznany / powtórzony |
+|---|---|---|---|
+| `type` | `all`, `cpu`, `gpu`, `ram`, `disk` | `all` | `all` + komunikat |
+| `stock` | `all`, `available` (`amount > 0`), `unavailable` (`amount = 0`) | `all` | `all` + komunikat |
+| `sort` | `name` (klucz nazwy z Lab 06, UTF-8 bajtowo), `newest` (data malejąco) | `name` | `name` + komunikat |
+
+Remisy w obu sortowaniach: `id` rosnąco. Nieznane nazwy parametrów są ignorowane.
+Wielkość liter ma znaczenie (`GPU` to nieznana wartość). Interpretacja:
+`lib/products/params.ts` (`parseCatalogParams` -> `toProductCriteria`); repozytorium
+dostaje tylko typowane kryteria. Id produktu: `^[1-9][0-9]*$`, `Number.isSafeInteger`,
+zakres 1..2147483647 (`parseProductId`), sprawdzane przed odczytem repozytorium.
+
+Przykładowe adresy:
+
+- `/product-list?type=gpu&stock=available&sort=newest` - 19 produktów
+- `/product-list?type=disk&stock=unavailable` - 4 produkty (id 42, 62, 22, 82)
+- `/product-list?type=gpu&type=cpu&sort=newest` - wszystkie, od najnowszych, komunikat
+- `/product-list/4` (dostępny), `/product-list/3` (stan 0), `/product-list/01` (404)
+
+Sterowanie: formularz `GET` (bez JS, każde zatwierdzenie = `push` w historii, więc
+Wstecz/Dalej przywracają filtry; `replace` nie jest używany). "Wyczyść filtry" =
+link do `/product-list`. Formularz ma `key` z bieżących parametrów, żeby kontrolki
+zawsze odpowiadały adresowi.
+
+Nawigacja: `app/components/NavLink.tsx` (`"use client"`, `usePathname`) + czysta
+funkcja `lib/nav.ts`. `/` - dopasowanie dokładne; sekcje - adres lub `adres/...`
+(granica segmentu, `/product-listing` nie pasuje). `aria-current="page"` dla bieżącej
+strony, `"true"` dla podstrony sekcji (szczegóły produktu). Układ i katalog zostają
+komponentami serwerowymi.
+
+### Wyniki sprawdzeń Lab 07 (ta maszyna, 2026-11-24)
+
+- `npm ci` - OK (346 pakietów; `npm audit`: 7 moderate w `minimatch` przez
+  `typescript-eslint` - tylko narzędzie lint, jak w Lab 06).
+- `npm run lint` - 0 błędów, 3 ostrzeżenia `@next/next/no-img-element` (celowe, SVG).
+- `npm run test` - **41/41** (`node --test "lib/**/__tests__/*.test.ts"`).
+- `npm run build` - OK; ● `/product-list/1..6`, ƒ `/product-list`.
+- `npm run start` - scenariusze Tabeli 6.1 sprawdzone przez `curl` (kody HTTP) i
+  headless Chrome (`--dump-dom`, wyrenderowany DOM): szczegóły id 4 i 3 (stan 0) -> 200;
+  `abc`, `12abc`, `0`, `-1`, `01`, `2147483648`, `9007199254740993`, `2147483647` -> 404
+  z widokiem "Nie znaleziono produktu"; filtry łącznie i komunikaty o błędnych
+  parametrach - zgodne; `aria-current` poprawne.
+- Kontrolowana awaria (tymczasowa, usunięta przed końcowym build): w stronie
+  szczegółów i osobno w `generateMetadata` -> HTTP 500, widok `error.tsx` z `digest`,
+  treść błędu tylko w logu serwera. Wyjątek w prerenderowanej ścieżce przerywa `next build`.
+- **Nie sprawdzone przeze mnie interaktywnie:** Wstecz/Dalej, fokus klawiaturą,
+  zakładka Network w DevTools - kroki w `docs/lab-07.md`.
+
+Obserwacja dot. HTTP 404: w Next.js 16.4.5 dla `notFound()` na stronie dynamicznej
+serwer zwraca **404**, ale HTML zawiera tylko payload RSC, a widok `not-found.tsx`
+renderuje przeglądarka (bez JS widać pustą treść). Strona prerenderowana / zwykła
+nieznana ścieżka (`/_not-found`) ma pełny HTML.
+
+### Rozszerzenie Lab 07: prerenderowanie szczegółów
+
+`generateStaticParams` zwraca id 1-6 (rekordy testowe z Lab 06, deterministycznie).
+`dynamicParams = true`: inne poprawne id renderują się przy pierwszym żądaniu, nieznane
+dają 404. Wynik `next build`: `● /product-list/1, 2, 5 [+3 more paths]` i pliki
+`.next/server/app/product-list/{1..6}.html`. Zaobserwowane w `next start`: id 1 ->
+`x-nextjs-cache: HIT` od razu; id 42 -> pierwsze żądanie `MISS`, kolejne `HIT`,
+`Cache-Control: s-maxage=31536000`. Czyli strona po wyrenderowaniu jest buforowana -
+przy danych tylko do odczytu z pliku to akceptowalne, ale przy bazie (Lab 08) pokazałaby
+nieaktualny stan magazynowy. Dlatego `dynamicParams = true` (nie `false`: każdy z 100
+produktów ma działać, nie tylko 1-6), a w Lab 08 `generateStaticParams` zostanie
+usunięte i zastąpione odczytem przy żądaniu (`connection()`).
+
+### Ograniczenia (Lab 07)
+
+- Brak kombinacji filtrów z pustym wynikiem w danych z Lab 06 - pusty wynik pokryty
+  testem na własnym zestawie (TODO: decyzja prowadzącego).
+- `/api/products` z Lab 06 bez zmian (nie obsługuje `stock`; zwraca 400 przy błędzie -
+  inny kontrakt niż strona).
+- Obrazy to nadal placeholdery SVG (`<img>` zamiast `next/image`, patrz wyżej).
+
+### Źródła (Lab 07)
+
+Dokumentacja Next.js dołączona do pakietu (`node_modules/next/dist/docs/`, wersja 16.4.5):
+Dynamic Routes, `page` (params/searchParams), `not-found`, `notFound`, `generateMetadata`,
+`generateStaticParams`, `loading` (Status codes), `usePathname`, `useSearchParams`,
+Route Groups, `error` (`retry`).
+
 ## Struktura repozytorium (po `git-commands.sh`)
 
 - `main` - początkowy szkielet z `create-next-app` (TypeScript, ESLint, App
@@ -233,4 +337,7 @@ mechanizm niż błąd przechwycony w czasie działania serwera przez
   lokalnie symulujący zaakceptowany PR `lab06` → `main` (repozytorium kursu
   jeszcze nie istnieje - patrz `git-commands.sh`).
 
-Zobacz też `docs/lab-6.md` - krótsza wersja do pokazania na zaliczeniu.
+- `lab07` (z `main` po Lab 06) - praca Lab 07, scalona do `main` (`git-commands-lab07.sh`,
+  tag `lab07-pr`).
+
+Zobacz też `docs/lab-6.md` i `docs/lab-07.md` - ściągi do pokazania na zaliczeniu.

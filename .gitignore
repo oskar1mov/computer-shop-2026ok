@@ -43,3 +43,7 @@ next-env.d.ts
 # pomocnicze do git-commands.sh (patrz README) - nie wchodzi do historii
 /_vcs-stages/
 /git-commands.sh
+
+# notatki i skrypty lokalne (nie wchodzą do historii)
+/PLAN.md
+/git-commands-lab*.sh
