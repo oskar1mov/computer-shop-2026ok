@@ -3,49 +3,48 @@
 // Wejściem produkcyjnym dla aplikacji jest ./repository.ts (opakowuje ten moduł
 // importem "server-only", żeby nie dało się go przypadkiem użyć w komponencie klienckim).
 import productsData from "../../data/products.json" with { type: "json" };
+import { compareNameKeys, nameSortKey } from "./sort-key.ts";
 import type { Product, ProductCriteria } from "./types.ts";
 
-const allProducts = productsData as Product[];
-
-function sortKey(name: string): Buffer {
-  return Buffer.from(name.normalize("NFC").toLowerCase().normalize("NFC"), "utf8");
+export interface ProductRepository {
+  getProducts(criteria?: ProductCriteria): Promise<Product[]>;
+  getProductById(id: number): Promise<Product | null>;
 }
 
 function sortProducts(products: Product[], sort: ProductCriteria["sort"]): Product[] {
-  const copy = [...products];
+  // `products` jest już nową tablicą (wynik filter/slice) - dane źródłowe nie są mutowane.
   if (sort === "newest") {
-    copy.sort((a, b) => {
+    return products.sort((a, b) => {
       const byDate = new Date(b.date).getTime() - new Date(a.date).getTime();
       return byDate !== 0 ? byDate : a.id - b.id;
     });
-    return copy;
   }
   // domyślnie: sortowanie po nazwie rosnąco, bajtowe porównanie UTF-8 (nie locale)
-  copy.sort((a, b) => {
-    const byName = Buffer.compare(sortKey(a.name), sortKey(b.name));
+  return products.sort((a, b) => {
+    const byName = compareNameKeys(nameSortKey(a.name), nameSortKey(b.name));
     return byName !== 0 ? byName : a.id - b.id;
   });
-  return copy;
 }
 
-export const productRepository = {
-  async getProducts(criteria: ProductCriteria = {}): Promise<Product[]> {
-    let result = allProducts;
-    if (criteria.type) {
-      result = result.filter((p) => p.type === criteria.type);
-    }
-    if (criteria.stock === "available") {
-      result = result.filter((p) => p.amount > 0);
-    } else if (criteria.stock === "unavailable") {
-      result = result.filter((p) => p.amount === 0);
-    }
-    return sortProducts(result, criteria.sort ?? "name");
-  },
+/** Repozytorium nad dowolną tablicą produktów (tylko odczyt). Używane też w testach. */
+export function createJsonProductRepository(source: readonly Product[]): ProductRepository {
+  return {
+    async getProducts(criteria: ProductCriteria = {}): Promise<Product[]> {
+      const result = source.filter((p) => {
+        if (criteria.type && p.type !== criteria.type) return false;
+        if (criteria.stock === "available" && !(p.amount > 0)) return false;
+        if (criteria.stock === "unavailable" && p.amount !== 0) return false;
+        return true;
+      });
+      return sortProducts(result, criteria.sort ?? "name");
+    },
 
-  async getProductById(id: number): Promise<Product | null> {
-    const found = allProducts.find((p) => p.id === id);
-    return found ?? null;
-  },
-};
+    async getProductById(id: number): Promise<Product | null> {
+      return source.find((p) => p.id === id) ?? null;
+    },
+  };
+}
+
+export const productRepository = createJsonProductRepository(productsData as Product[]);
 
 export type { Product, ProductCriteria } from "./types.ts";
