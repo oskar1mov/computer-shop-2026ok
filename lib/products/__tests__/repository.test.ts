@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { productRepository } from "../core.ts";
+import { createJsonProductRepository, productRepository } from "../core.ts";
+import type { Product, ProductCriteria } from "../types.ts";
 import { generateProducts } from "../seed.ts";
 
 test("getProducts zwraca pustą tablicę dla kategorii bez wyników", async () => {
@@ -75,4 +76,52 @@ test("zbiór danych zawiera wszystkie 4 kategorie oraz produkty z amount=0 i amo
   assert.ok(all.some((p) => p.amount === 0));
   assert.ok(all.some((p) => p.amount > 0));
   assert.equal(all.length, 100);
+});
+
+// ---- Lab 07: filtry łącznie, pusty wynik, brak mutacji wejścia ----
+
+test("type + stock + sort działają łącznie", async () => {
+  const result = await productRepository.getProducts({ type: "gpu", stock: "available", sort: "newest" });
+  assert.ok(result.length > 0);
+  for (const p of result) {
+    assert.equal(p.type, "gpu");
+    assert.ok(p.amount > 0);
+  }
+  for (let i = 1; i < result.length; i++) {
+    const prev = Date.parse(result[i - 1].date);
+    const cur = Date.parse(result[i].date);
+    assert.ok(prev > cur || (prev === cur && result[i - 1].id < result[i].id));
+  }
+});
+
+test("stock=unavailable zwraca wyłącznie amount = 0", async () => {
+  const result = await productRepository.getProducts({ type: "disk", stock: "unavailable" });
+  assert.ok(result.length > 0);
+  assert.ok(result.every((p) => p.type === "disk" && p.amount === 0));
+});
+
+test("pusty wynik to poprawna pusta tablica (własny mały zestaw danych)", async () => {
+  // W data/products.json każda kategoria ma produkty dostępne i niedostępne, więc
+  // pusty wynik sprawdzamy na kontrolowanym zestawie (tylko dostępne CPU).
+  const only: Product[] = [
+    { id: 1, code: "TESTCPU001", name: "Test", type: "cpu", price: 100, amount: 1, description: "", date: "2026-01-01T00:00:00.000Z", image: "/images/products/cpu.svg" },
+  ];
+  const repo = createJsonProductRepository(only);
+  assert.deepEqual(await repo.getProducts({ type: "cpu", stock: "unavailable" }), []);
+  assert.deepEqual(await repo.getProducts({ type: "gpu" }), []);
+});
+
+test("zapytania nie mutują kryteriów ani danych źródłowych", async () => {
+  const source = generateProducts();
+  const sourceSnapshot = JSON.stringify(source);
+  const repo = createJsonProductRepository(source);
+  const criteria: ProductCriteria = Object.freeze({ type: "ram", stock: "available", sort: "newest" });
+  const criteriaSnapshot = JSON.stringify(criteria);
+
+  const result = await repo.getProducts(criteria);
+  await repo.getProducts({ sort: "name" });
+  result.reverse(); // modyfikacja wyniku nie może wpływać na źródło
+
+  assert.equal(JSON.stringify(criteria), criteriaSnapshot);
+  assert.equal(JSON.stringify(source), sourceSnapshot);
 });

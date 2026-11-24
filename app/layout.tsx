@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import NavLink from "./components/NavLink";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
     template: "%s | Sklep komputerowy",
   },
   description:
-    "Projekt zaliczeniowy z przedmiotu Programowanie back-end (lab. 6) - Politechnika Krakowska.",
+    "Projekt zaliczeniowy z przedmiotu Programowanie back-end (lab. 6-7) - Politechnika Krakowska.",
 };
 
 export default function RootLayout({
@@ -30,19 +31,19 @@ export default function RootLayout({
             <nav aria-label="Nawigacja główna">
               <ul>
                 <li>
-                  <Link href="/">Start</Link>
+                  <NavLink href="/">Start</NavLink>
                 </li>
                 <li>
-                  <Link href="/product-list">Produkty</Link>
+                  <NavLink href="/product-list">Produkty</NavLink>
                 </li>
                 <li>
-                  <Link href="/basket">Koszyk</Link>
+                  <NavLink href="/basket">Koszyk</NavLink>
                 </li>
                 <li>
-                  <Link href="/order-history">Historia zamówień</Link>
+                  <NavLink href="/order-history">Historia zamówień</NavLink>
                 </li>
                 <li>
-                  <Link href="/about">O projekcie</Link>
+                  <NavLink href="/about">O projekcie</NavLink>
                 </li>
               </ul>
             </nav>
@@ -51,7 +52,7 @@ export default function RootLayout({
         </div>
         <footer id="main-footer">
           &copy; {new Date().getFullYear()} Oskar Karimov - Politechnika Krakowska,
-          Programowanie back-end, laboratorium 6
+          Programowanie back-end, laboratoria 6-7
         </footer>
       </body>
     </html>
