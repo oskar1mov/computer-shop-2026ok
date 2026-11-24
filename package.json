@@ -2,11 +2,14 @@
   "name": "computer-shop-2026ok",
   "version": "0.1.0",
   "private": true,
+  "author": "Oskar Karimov",
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "node --test \"lib/products/__tests__/*.test.ts\"",
+    "generate-data": "node scripts/generate-products.mts"
   },
   "dependencies": {
     "next": "^16.4.5",
