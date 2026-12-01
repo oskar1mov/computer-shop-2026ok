@@ -1,0 +1,44 @@
+// Model katalogu sklepu (Lab 08). Ograniczenia CHECK i COLLATE "C" nie są wyrażalne
+// w schemacie Prisma 7 - są w SQL migracji prisma/migrations/*_catalog/migration.sql.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../lib/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Category {
+  id       Int       @id @default(autoincrement())
+  /// stabilny kod: cpu | gpu | ram | disk (CHECK w migracji)
+  code     String    @unique
+  name     String
+  products Product[]
+}
+
+model Product {
+  /// id z pliku JSON (1..2147483647), bez autoincrement - zachowuje istniejące URL
+  id          Int      @id
+  /// 10 wielkich liter ASCII lub cyfr (CHECK w migracji); @unique tworzy indeks
+  code        String   @unique
+  name        String
+  /// klucz sortowania z Lab 06 (NFC + małe litery); kolumna z COLLATE "C"
+  nameSortKey String   @db.Text
+  description String
+  image       String
+  /// grosze, 0..2147483647 (CHECK >= 0, górną granicę daje typ integer)
+  price       Int
+  /// sztuki, 0..2147483647
+  amount      Int
+  /// data źródłowa UTC z milisekundami
+  date        DateTime @db.Timestamptz(3)
+  categoryId  Int
+  category    Category @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  // Indeksy pod zapytania katalogu (filtr kategorii + oba porządki sortowania):
+  @@index([categoryId])
+  @@index([nameSortKey, id])
+  @@index([date(sort: Desc), id])
+}
