@@ -14,6 +14,8 @@ const eslintConfig = defineConfig([
     "next-env.d.ts",
     // Pomocnicze kopie dla git-commands.sh (patrz README) - nie są kodem projektu.
     "_vcs-stages/**",
+    // Klient Prisma generowany poleceniem `prisma generate` - nie jest kodem projektu.
+    "lib/generated/**",
   ]),
 ]);
 
