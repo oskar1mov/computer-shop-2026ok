@@ -1,6 +1,6 @@
-# Sklep komputerowy - Lab 06-08 (Next.js, PostgreSQL, Prisma)
+# Sklep komputerowy - Lab 06-09 (Next.js, PostgreSQL, Prisma, Better Auth)
 
-Projekt zaliczeniowy z przedmiotu **Programowanie back-end**, laboratoria 6, 7 i 8
+Projekt zaliczeniowy z przedmiotu **Programowanie back-end**, laboratoria 6-9
 (Politechnika Krakowska im. Tadeusza Kościuszki, Wydział Mechaniczny, Katedra
 Informatyki Stosowanej M-07).
 
@@ -59,6 +59,8 @@ udokumentowanym źródłem/licencją, jeśli prowadzący tego wymaga.
 **Od Lab 08 aplikacja wymaga bazy PostgreSQL** - najpierw kroki z sekcji
 "Lab 08 - Uruchomienie bazy i zmienne" (`.env`, `docker compose up -d --wait`,
 `prisma generate`, `migrate deploy`, `db seed`), potem poniższe polecenia.
+**Od Lab 09** w `.env` muszą być też cztery zmienne uwierzytelniania (sekcja "Lab 09");
+bez nich `build` i `start` kończą się jawnym błędem konfiguracji.
 
 ```bash
 nvm use                 # albo: zainstaluj Node.js 24 LTS zgodnie z .nvmrc
@@ -206,8 +208,8 @@ mechanizm niż błąd przechwycony w czasie działania serwera przez
 
 ## Ograniczenia tej implementacji
 
-- Koszyk i historia zamówień to czytelne placeholdery - zaplanowane do
-  implementacji w kolejnych laboratoriach.
+- Stan z Lab 06: koszyk i historia były placeholderami. Od Lab 09 koszyk działa,
+  historia zamówień nadal pokazuje brak implementacji.
 - Obrazy produktów to własne, uproszczone SVG, nie prawdziwe zdjęcia (patrz
   TODO wyżej).
 - Jeden podstawowy sposób sortowania na `/product-list` (nazwa / najnowsze) -
@@ -464,6 +466,181 @@ PostgreSQL 17 (ograniczenia, EXPLAIN). Implementację oparłem na listingach z i
 deklaracjach typów zainstalowanych pakietów (`@prisma/adapter-pg`, wygenerowany klient) oraz
 dokumentacji Next.js 16.4.5 w `node_modules/next/dist/docs` (`connection`).
 
+## Lab 09 - logowanie GitHub (Better Auth) i własny koszyk
+
+Ściąga i odpowiedzi na pytania: `docs/lab-09.md`.
+
+### Wersje (Lab 09)
+
+| Pakiet | Wersja | Uwagi |
+|---|---|---|
+| `better-auth` | 1.7.7 | `--save-exact` |
+| `@better-auth/prisma-adapter` | 1.7.14 | `--save-exact` |
+| `auth` (dev) | 1.7.7 | CLI Better Auth |
+
+Wszystkie wersje z instrukcji istnieją w npm i zostały zainstalowane bez zmian. Uwaga:
+adapter 1.7.14 wymaga `@better-auth/core ^1.7.14`, więc w drzewie są dwie kopie rdzenia:
+1.7.29 (dla adaptera) i 1.7.7 (dla `better-auth` i CLI). `npm ls` nie zgłasza błędów,
+typy i testy przechodzą. Instalacja podbiła też pomocnicze pakiety `@babel/*` w lockfile.
+Pozostałe wersje jak w Lab 08.
+
+### Konfiguracja OAuth i zmienne
+
+GitHub -> Settings -> Developer settings -> **OAuth Apps** (nie GitHub App):
+
+- Homepage URL: `http://localhost:3000`
+- Authorization callback URL: `http://localhost:3000/api/auth/callback/github`
+
+| Zmienna (`.env`, wzór w `.env.example`) | Znaczenie |
+|---|---|
+| `BETTER_AUTH_SECRET` | losowy, min. 32 znaki: `openssl rand -base64 32` |
+| `BETTER_AUTH_URL` | `http://localhost:3000` |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | z OAuth App; tylko serwer |
+| `DATABASE_URL` | jak w Lab 08 |
+
+Zakresy: domyślne dostawcy (`read:user`, `user:email`), bez dostępu do repozytoriów.
+Ochrona `state`, CSRF i sprawdzanie Origin nie są wyłączane. Brak zmiennej = błąd przy
+konfiguracji (`requireEnv`). Inny port wymaga zmiany `BETTER_AUTH_URL` i obu adresów w GitHubie.
+
+### Pliki
+
+| Plik | Rola |
+|---|---|
+| `lib/auth-options.ts` | wspólne ustawienia (GitHub, `session.cookieCache.enabled: false`) |
+| `lib/auth.ts` | instancja aplikacji, `prismaAdapter` (`postgresql`), istniejący klient Prisma |
+| `auth.ts` | tylko dla CLI (`dotenv/config`, bez adaptera i `server-only`) |
+| `app/api/auth/[...all]/route.ts` | `toNextJsHandler(auth)` |
+| `lib/auth-client.ts`, `app/components/AuthButtons.tsx` | `signIn.social`, `signOut`, unieważnianie sesji |
+| `lib/session.ts` | `getCurrentSession()` z nagłówków bieżącego żądania |
+| `lib/cart/data.ts` (`server-only`) | `getMyCart`, `addProduct`, `setQuantity`, `removeItem` |
+| `lib/cart/service.ts`, `store.ts` | sesja -> walidacja -> zapytania z warunkiem właściciela |
+| `app/basket/actions.ts` (`"use server"`) | mutacje wywoływane z formularzy |
+
+### Gdzie ustalany jest właściciel
+
+`lib/cart/data.ts`, **linia 11**:
+`resolveUserId: async () => (await getCurrentSession())?.user.id ?? null`
+(`getCurrentSession` -> `lib/session.ts`, linia 13: `auth.api.getSession({ headers: await headers() })`).
+Warunek własności w tym samym zapytaniu: `lib/cart/store.ts`, linie 95 i 124
+(`{ id: itemId, cart: { userId: ownerId } }`), odczyt: linia 18.
+
+### Migracje
+
+`prisma/migrations/20261203150806_auth_cart` - tylko dodaje tabele `user`, `session`,
+`account`, `verification`, `Cart`, `CartItem`; migracja `catalog` bez zmian. Schemat auth
+wygenerowany do pliku pomocniczego i scalony ręcznie:
+
+```bash
+npx --no-install auth generate --config auth.ts --adapter prisma --output auth.prisma
+# scalenie z prisma/schema.prisma, usunięcie auth.prisma
+npx --no-install prisma migrate dev --create-only --name auth_cart
+# dopisany CHECK, przegląd SQL
+npx --no-install prisma migrate dev && npx --no-install prisma generate
+```
+
+Na innym środowisku wystarczy `prisma migrate deploy` + `prisma generate`. Bez `auth migrate`
+i bez `migrate reset`. Seed dotyka tylko `Category` i `Product`.
+
+Ograniczenia: `Cart.userId` unikalny, FK do `user` (Cascade); `(cartId, productId)` unikalne;
+`CartItem.cartId` Cascade, `CartItem.productId` Restrict; `CHECK (quantity BETWEEN 1 AND 99)`.
+
+### Kontrakt operacji
+
+| Operacja | Wejście z przeglądarki | Wynik |
+|---|---|---|
+| `getMyCart()` | brak | `CartView` albo `null` (brak sesji); brak koszyka = pusto, suma 0 |
+| `addProduct(productId)` | `productId` | +1 sztuka, koszyk powstaje przy pierwszym zapisie |
+| `setQuantity(itemId, quantity)` | `itemId`, `quantity` | tylko własna pozycja |
+| `removeItem(itemId)` | `itemId` | tylko własna pozycja |
+
+Mutacje zwracają `{ ok: true, message }` albo `{ ok: false, errors: { productId?, itemId?,
+quantity?, form? } }`. Formularz ma zamknięty zestaw pól: dodatkowe (np. `userId`, `price`)
+powodują odmowę. ID: zapis `^[1-9][0-9]*$`, `Number.isSafeInteger`, zakres int32
+(`CartItem.id` to `Int`). Cudza i nieistniejąca pozycja dają ten sam komunikat. Bez sesji:
+„Zaloguj się, aby korzystać z koszyka.”. Błędy bazy trafiają tylko do logu serwera. Po udanym
+zapisie `revalidatePath('/basket')`; sygnały Next.js przepuszcza `unstable_rethrow`.
+
+### Polityka ilości i cen
+
+- Ilość całkowita 1..99 i nie większa niż aktualny `Product.amount`; 0 to błąd (usuwanie osobno).
+- Produktu o stanie 0 nie można dodać. Po spadku stanu koszyk pokazuje ostrzeżenie; można
+  ustawić ilość mieszczącą się w stanie albo usunąć pozycję (ilość nie jest zmieniana po cichu).
+- Koszyk nie rezerwuje towaru i nie zmienia `Product.amount`.
+- Ceny i sumy liczy serwer z aktualnych rekordów, w groszach, z kontrolą `Number.isSafeInteger`.
+- Współbieżność: transakcja, `INSERT ... ON CONFLICT DO NOTHING` dla koszyka i pozycji,
+  blokada wiersza koszyka, warunkowe `UPDATE ... WHERE quantity < limit`.
+
+### Rozszerzenie: sesje na wielu urządzeniach
+
+| Akcja (na `/basket` i w nagłówku) | Metoda | Skutek |
+|---|---|---|
+| Wyloguj | `signOut` | usuwa tylko bieżącą sesję; drugi profil działa dalej |
+| Wyloguj inne urządzenia | `revokeOtherSessions` | zostaje tylko bieżąca |
+| Wyloguj wszystkie urządzenia | `revokeSessions` + `signOut` | usuwa wszystkie sesje użytkownika; koszyk zostaje |
+
+`cookieCache` jest wyłączony, więc każde żądanie sprawdza tabelę `session` i unieważnienie
+działa od następnego żądania. Test porównawczy pokazuje, że z `cookieCache` (5 min) usunięta
+w bazie sesja nadal przechodzi `getSession`, dopóki ważne jest cookie z danymi.
+
+### Testy i demo
+
+```bash
+npm test                    # jednostkowe (bez bazy)
+npm run test:integration    # na shop_test (schemat odtwarzany z migracji)
+npm run build && npm run test:e2e   # next start na porcie 3109 + shop_test, żądania POST
+npm run demo:cart           # A/B z SELECT-ami, na shop_test
+npm run demo:cart -- --pokaz        # tylko SELECT koszyków z bazy aplikacji
+```
+
+Testy tworzą fikcyjnych użytkowników i sesje przez wewnętrzny adapter biblioteki oraz
+podpisują cookie losowym sekretem testowym (`tests/support/auth-test.ts`). Aplikacja tego
+pliku nie importuje; sesję sprawdza to samo `auth.api.getSession`. `--conditions=react-server`
+pozwala załadować moduły `server-only` poza Next.js.
+
+### Wyniki sprawdzeń Lab 09 (ta maszyna, 2026-12-03)
+
+Czysta kopia plików projektu (bez `node_modules`, `.next`, `lib/generated`); zmienne
+uwierzytelniania były atrapami podanymi w procesie, baza z lokalnego `.env`.
+
+- `npm ci` (580 pakietów) -> `prisma generate` -> `migrate status`: "up to date".
+- `npm run lint` - 0 błędów, 4 ostrzeżenia `<img>`; `tsc --noEmit` - bez błędów.
+- `npm test` - **45/45**; `npm run test:integration` - **30/30**.
+- `npm run build` - OK; `npm run test:e2e` - **3/3** (plik testu poprawiony w trakcie:
+  formularz trzeba wysyłać na stronę, z której pochodzi).
+- `npm run start`: `/`, `/product-list`, filtry (19 wyników dla gpu+available), `/product-list/3`
+  i `/4`, `/basket`, `/order-history`, `/about` -> 200; `/product-list/01` -> 404.
+- Niedostępna baza (zły port w `DATABASE_URL`): `/about` -> 200 z „Konto chwilowo niedostępne”,
+  `/basket` z cookie -> 500 (granica błędu), bez treści błędu bazy w HTML.
+- `.next/static`: brak adresu bazy i wartości sekretów (jest tylko nazwa zmiennej w kodzie
+  biblioteki klienta).
+
+**Wyniki A/B** (testy integracyjne, e2e i demo): `setQuantity`/`removeItem` użytkownika A na
+pozycji B -> „Nie ma takiej pozycji w Twoim koszyku.” (jak dla ID nieistniejącego), wiersze B
+bez zmian. Brak cookie, zmyślony token, zły podpis, sesja usunięta lub wygasła, obcy Origin ->
+bez zmian w bazie.
+
+**Nie sprawdzone przeze mnie:** pełne logowanie przez GitHub z prawdziwymi kluczami (tylko
+adres przekierowania, `state`, callback i zakresy), działanie przycisków z JavaScriptem w
+przeglądarce, wygląd, dwa profile, restart kontenera bazy (CLI Dockera na tej maszynie
+zawieszał się; baza działała).
+
+### Ograniczenia (Lab 09)
+
+- Brak checkoutu, zamówień i rezerwacji stanu; `/order-history` pokazuje brak implementacji.
+- Nagłówek odczytuje sesję, więc wszystkie strony renderują się przy żądaniu (także `/`, `/about`).
+- Po unieważnieniu sesji z innego urządzenia otwarta karta pokazuje stary widok do następnego
+  żądania; mutacja z niej jest odrzucana.
+- Tylko logowanie GitHub; użytkownik jest rozpoznawany po koncie dostawcy.
+- `npm audit`: 11 zgłoszeń (1 critical, 3 high, 7 moderate), te same liczby co po Lab 08.
+- Dwie wersje `@better-auth/core` (patrz "Wersje").
+
+### Źródła (Lab 09)
+
+Instrukcja Lab 09; dokumentacja Better Auth (instalacja, adapter Prisma, Next.js, GitHub,
+sesje, bezpieczeństwo) jako wskazana w instrukcji oraz kod i typy zainstalowanych pakietów;
+dokumentacja Next.js w `node_modules/next/dist/docs` (data security, server actions,
+`revalidatePath`).
+
 ## Struktura repozytorium (po `git-commands.sh`)
 
 - `main` - początkowy szkielet z `create-next-app` (TypeScript, ESLint, App
@@ -482,4 +659,6 @@ dokumentacji Next.js 16.4.5 w `node_modules/next/dist/docs` (`connection`).
 - `lab08` (z `main` po Lab 07) - praca Lab 08 (`git-commands-lab08.sh`); scalenie do
   `main` po akceptacji PR.
 
-Zobacz też `docs/lab-6.md`, `docs/lab-07.md` i `docs/lab-08.md` - ściągi do pokazania na zaliczeniu.
+- `lab09` (z `main` po Lab 08) - praca Lab 09 (`git-commands-lab09.sh`); PR do `main`.
+
+Zobacz też `docs/lab-09.md`, `docs/lab-6.md`, `docs/lab-07.md` i `docs/lab-08.md` - ściągi do pokazania na zaliczeniu.
