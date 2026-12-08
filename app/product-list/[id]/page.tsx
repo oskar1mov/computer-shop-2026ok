@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { connection } from "next/server";
 import { productRepository } from "@/lib/products/repository";
 import { formatDateUtc, formatPriceZl } from "@/lib/products/format";
 import { TYPE_LABELS } from "@/lib/products/labels";
@@ -8,24 +9,15 @@ import { findProductByRawId } from "@/lib/products/details";
 
 type Props = { params: Promise<{ id: string }> };
 
-// Rozszerzenie Lab 07 "Prerenderowanie szczegółów": przy `next build` powstają
-// statyczne strony dla rekordów testowych id 1-6 (fixture z Lab 06). Pozostałe
-// poprawne id renderują się przy pierwszym żądaniu (dynamicParams = true), a nieznane
-// trafiają do notFound(). Patrz docs/lab-07.md. W Lab 08 (baza danych) ta konfiguracja
-// zostanie usunięta, bo szczegóły mają zawsze odczytywać aktualne dane.
-export const dynamicParams = true;
-
-export async function generateStaticParams(): Promise<{ id: string }[]> {
-  const products = await productRepository.getProducts({ sort: "name" });
-  return products
-    .filter((product) => product.id <= 6)
-    .map((product) => ({ id: String(product.id) }));
-}
+// Lab 08: szczegóły i metadane czytają aktualne dane z bazy przy każdym żądaniu
+// (await connection()). Usunięto generateStaticParams/dynamicParams z rozszerzenia
+// Lab 07 - prerenderowana lub zbuforowana strona pokazywałaby nieaktualny stan magazynowy.
 
 // Wspólna ścieżka odczytu dla strony i metadanych: walidacja -> repozytorium -> notFound().
 // Wyjątek repozytorium (awaria) NIE jest łapany - ma trafić do granicy błędu, a nie
 // udawać brak produktu.
 async function loadProduct(params: Props["params"]) {
+  await connection(); // renderowanie przy żądaniu, przed odczytem bazy
   const { id: rawId } = await params;
   // null: zły format/zakres (repozytorium nie jest pytane) albo nieznane id.
   const product = await findProductByRawId(rawId, productRepository);
@@ -34,6 +26,7 @@ async function loadProduct(params: Props["params"]) {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
+  await connection(); // metadane też z aktualnych danych
   const { id: rawId } = await params;
   // Brak produktu w metadanych nie wywołuje notFound(): o 404 decyduje strona.
   // (notFound() rzucone z generateMetadata omija granicę not-found.tsx tego segmentu

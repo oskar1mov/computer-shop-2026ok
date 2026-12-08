@@ -1,6 +1,6 @@
-# Sklep komputerowy - Lab 06-07 (Next.js)
+# Sklep komputerowy - Lab 06-08 (Next.js, PostgreSQL, Prisma)
 
-Projekt zaliczeniowy z przedmiotu **Programowanie back-end**, laboratoria 6 i 7
+Projekt zaliczeniowy z przedmiotu **Programowanie back-end**, laboratoria 6, 7 i 8
 (Politechnika Krakowska im. Tadeusza Kościuszki, Wydział Mechaniczny, Katedra
 Informatyki Stosowanej M-07).
 
@@ -56,6 +56,10 @@ udokumentowanym źródłem/licencją, jeśli prowadzący tego wymaga.
 
 ## Jak uruchomić
 
+**Od Lab 08 aplikacja wymaga bazy PostgreSQL** - najpierw kroki z sekcji
+"Lab 08 - Uruchomienie bazy i zmienne" (`.env`, `docker compose up -d --wait`,
+`prisma generate`, `migrate deploy`, `db seed`), potem poniższe polecenia.
+
 ```bash
 nvm use                 # albo: zainstaluj Node.js 24 LTS zgodnie z .nvmrc
 npm ci
@@ -103,6 +107,10 @@ SVG użyłem więc zwykłego `<img>` z jawnymi `width`/`height`/`alt` - to świa
 odstępstwo od reguły lint `@next/next/no-img-element`, nie przeoczenie.
 
 ## Architektura: podział serwer/klient
+
+> Od Lab 08 `lib/products/repository.ts` korzysta z PostgreSQL przez Prisma
+> (`lib/products/prisma-repository.ts`, `lib/db.ts`); `core.ts` (JSON) służy już tylko
+> testom i porównaniu kolejności. Opis poniżej dotyczy stanu z Lab 06.
 
 - `lib/products/core.ts` - czysta logika repozytorium (filtrowanie,
   sortowanie, odczyt `data/products.json`; od Lab 07 fabryka
@@ -300,7 +308,7 @@ nieznana ścieżka (`/_not-found`) ma pełny HTML.
 ### Rozszerzenie Lab 07: prerenderowanie szczegółów
 
 `generateStaticParams` zwraca id 1-6 (rekordy testowe z Lab 06, deterministycznie).
-`dynamicParams = true`: inne poprawne id renderują się przy pierwszym żądaniu, nieznane
+(**Usunięte w Lab 08** - patrz "Polityka renderowania".) `dynamicParams = true`: inne poprawne id renderują się przy pierwszym żądaniu, nieznane
 dają 404. Wynik `next build`: `● /product-list/1, 2, 5 [+3 more paths]` i pliki
 `.next/server/app/product-list/{1..6}.html`. Zaobserwowane w `next start`: id 1 ->
 `x-nextjs-cache: HIT` od razu; id 42 -> pierwsze żądanie `MISS`, kolejne `HIT`,
@@ -325,6 +333,137 @@ Dynamic Routes, `page` (params/searchParams), `not-found`, `notFound`, `generate
 `generateStaticParams`, `loading` (Status codes), `usePathname`, `useSearchParams`,
 Route Groups, `error` (`retry`).
 
+## Lab 08 - PostgreSQL 17 i Prisma 7
+
+Od Lab 08 sklep czyta katalog z PostgreSQL. `data/products.json` jest już tylko źródłem
+importu (seed) i testów. Cichego powrotu do pliku JSON nie ma.
+
+### Wersje (Lab 08)
+
+| Składnik | Wersja | Uwagi |
+|---|---|---|
+| `prisma` (dev) | 7.10.1 | `--save-exact`; `npm view prisma dist-tags.latest` = 8.0.0-rc.35, dlatego jawnie linia 7 |
+| `@prisma/client` | 7.10.1 | ta sama wersja co CLI |
+| `@prisma/adapter-pg` | 7.10.1 | ta sama wersja |
+| `pg` / `@types/pg` | 8.23.1 / 8.23.1 | sterownik dla adaptera |
+| `dotenv` | 18.0.10 | ładowanie `.env` w CLI i skryptach |
+| `tsx` (dev) | 4.23.15 | seed, skrypty, testy integracyjne |
+| Obraz bazy | `postgres:17` = PostgreSQL 17.12 (Debian 17.12-1.pgdg13+1) | digest `postgres@sha256:97fb53376be3e4fb1a8a61421daa69dcc3bf2fa39bda3259f5245f9a455af1a9` |
+| Docker / Compose | 29.2.1 / v5.0.2 | |
+
+npm 11 nie uruchamia domyślnie skryptów instalacyjnych (`prisma` preinstall,
+`@prisma/engines` postinstall, `esbuild` postinstall: "not yet covered by allowScripts").
+Sprawdziłem, że mimo to `prisma --version`, `migrate`, `generate` i `tsx` działają (silnik
+schematu przychodzi w pakiecie `@prisma/engines` dla darwin-arm64). Niczego nie zatwierdzałem
+globalnie.
+
+`npm audit` po instalacji: 1 critical (`cross-spawn` <7.1, wstrzyknięcie poleceń tylko na
+Windows, przez `eslint` i `@prisma/dev`), 3 high (`effect` <=3.22 przez `@prisma/config`, ReDoS),
+7 moderate (`minimatch`, jak w Lab 06). Wszystkie dotyczą narzędzi CLI uruchamianych lokalnie,
+nie kodu w bundlu aplikacji. Proponowana "naprawa" `effect` to downgrade do Prisma 6, sprzeczny
+z instrukcją, więc zależności zostały bez zmian.
+
+### Uruchomienie bazy i zmienne
+
+```bash
+cp .env.example .env            # ustaw własne hasło (POSTGRES_PASSWORD i oba URL)
+docker compose up -d --wait     # postgres:17, healthcheck pg_isready
+npx --no-install prisma generate
+npx --no-install prisma migrate deploy   # albo migrate dev przy pracy nad schematem
+npx --no-install prisma db seed
+```
+
+| Zmienna (`.env.example`) | Znaczenie |
+|---|---|
+| `POSTGRES_DB`, `POSTGRES_USER`, `POSTGRES_PASSWORD` | inicjalizacja kontenera (tylko przy pierwszym utworzeniu wolumenu) |
+| `POSTGRES_PORT` | port na hoście, **5433** (na tej maszynie 5432 zajmuje inny kontener) |
+| `DATABASE_URL` | aplikacja i CLI Prisma, `postgresql://shop:<hasło>@localhost:5433/shop?schema=public` |
+| `TEST_DATABASE_URL` | testy integracyjne i `reserve-race`, baza `shop_test` |
+
+Nazwy własnych zasobów Dockera: projekt `lab08-ok-shop`, kontener `lab08-ok-postgres`,
+wolumen `lab08-ok-pgdata`. Zwykły restart: `docker compose stop postgres` /
+`docker compose start postgres`. `docker compose down -v` usuwa dane i nie służy do restartu.
+Hasło w URL: znaki specjalne kodować (`@` -> `%40`). Lokalne hasło jest losowym ciągiem hex.
+
+`migrate dev` przygotowuje lokalną bazę: porównuje schemat, tworzy i stosuje nowe migracje,
+przy rozbieżności może proponować reset. `migrate deploy` tylko stosuje zapisane migracje.
+Używają go testy integracyjne (pusty schemat -> `deploy`) i każde inne środowisko.
+`migrate reset` kasuje dane i nie jest sposobem na naprawę konfliktów.
+
+### Model i mapowanie
+
+| Prisma | SQL | Uwagi |
+|---|---|---|
+| `Category.id` | `SERIAL` PK | kategorie dodaje seed (upsert po `code`) |
+| `Category.code` | `TEXT UNIQUE`, `CHECK (code IN ('cpu','gpu','ram','disk'))` | = `Product.type` w widoku |
+| `Product.id` | `INTEGER` PK, `CHECK (id > 0)` | id z JSON, bez autoincrement, URL bez zmian |
+| `Product.code` | `TEXT UNIQUE`, `CHECK (code ~ '^[A-Z0-9]{10}$')` | indeks tylko z `@unique` |
+| `name`, `description`, `image` | `TEXT`, `CHECK (length(btrim(name)) > 0)` | treść i lokalne URL obrazów z Lab 06 |
+| `price`, `amount` | `INTEGER`, `CHECK (>= 0)` | grosze / sztuki, górna granica = int32 |
+| `date` | `TIMESTAMPTZ(3)` | milisekundy zachowane (`toISOString()` w widoku) |
+| `nameSortKey` | `TEXT COLLATE "C"` | `nameSortKey()` z `lib/products/sort-key.ts`, nie wychodzi poza repozytorium |
+| `categoryId` | FK `ON DELETE RESTRICT` | nie da się usunąć kategorii z produktami |
+
+Indeksy: `Product(categoryId)`, `Product(nameSortKey, id)`, `Product(date DESC, id)`, pod
+zapytania katalogu i sprawdzanie FK. CHECK i `COLLATE` są w
+`prisma/migrations/20261201152454_catalog/migration.sql` (blok "Własny SQL"). Collation jest
+ustawione przed utworzeniem indeksu na tej kolumnie.
+
+Kolejność: `sort=name` -> `[{ nameSortKey: "asc" }, { id: "asc" }]`, `sort=newest` ->
+`[{ date: "desc" }, { id: "asc" }]`. Baza ma domyślnie `en_US.utf8`. Sprawdziłem, że ta
+reguła daje inną kolejność dla polskich znaków, dlatego kolumna ma `COLLATE "C"`.
+
+### Polityka renderowania (Lab 08)
+
+`/product-list`, `/product-list/[id]` i `generateMetadata` wywołują `await connection()`
+przed odczytem bazy, więc każde żądanie czyta aktualne dane. Nie ma buforowania.
+`connection()` nie jest w repozytorium, bo z repozytorium korzystają też skrypty i testy.
+`generateStaticParams` i `dynamicParams` z rozszerzenia Lab 07 zostały usunięte. W Lab 07
+strona była buforowana na rok (`s-maxage=31536000`). `next build`: `ƒ /product-list`,
+`ƒ /product-list/[id]`.
+
+### Wyniki sprawdzeń Lab 08 (ta maszyna, 2026-12-01)
+
+- `npm ci` (493 pakiety) -> `npx --no-install prisma generate` (po usunięciu `lib/generated`) -> OK.
+- `npx --no-install prisma migrate status` -> "Database schema is up to date!".
+- `npm run lint` -> 0 błędów, 3 ostrzeżenia `<img>` (jak w Lab 07).
+- `npm run test` -> 41/41; `npm run test:integration` -> **13/13** na `shop_test`. Testy
+  odtwarzają schemat wyłącznie z migracji, sprawdzają dwukrotny seed, wycofanie transakcji,
+  zgodność obu adapterów w 30 kombinacjach filtrów, zestaw z polskimi znakami, remisami i
+  milisekundami, CHECK/UNIQUE/FK surowym SQL, niedostępną bazę i współbieżną rezerwację.
+- `npm run build` -> OK; `npm run start` -> `/`, `/product-list`, filtry, `/product-list/3` ->
+  200; `/product-list/01` -> 404.
+- Seed ×2: 4 kategorie, 100 produktów, md5 całej tabeli Product identyczne przed i po.
+- **Trwałość:** `npm run set-amount -- 42 7` (0 -> 7). Zmiana od razu widoczna w szczegółach
+  i w `?type=disk&stock=available` (20 -> 21 wyników). `set-amount -- 42 -1` -> błąd, kod 1.
+  Restart aplikacji i `docker compose stop/start postgres` bez seeda -> nadal 7 szt. (lista,
+  filtr i szczegóły). Na koniec przywrócono 0.
+- **Awaria bazy** (`docker compose stop postgres`): katalog -> widok "Coś poszło nie tak"
+  (HTTP 200, bo `loading.tsx` zaczyna streaming), szczegóły -> HTTP 500 "Nie udało się wczytać
+  produktu", `abc` -> 404 bez zapytania. Bez treści błędu w HTML. Po `start` działa bez
+  restartu aplikacji.
+- `.next/static` nie zawiera `DATABASE_URL`, `PrismaPg` ani `postgresql://`. Hasła nie ma w `.next`.
+
+### Rozszerzenie Lab 08: zapis współbieżny
+
+`reserveStock()` (`lib/products/admin.ts`) wykonuje jedną instrukcję
+`UPDATE ... SET amount = amount - n WHERE id = ? AND amount >= n` (`updateMany` z warunkiem)
+i zwraca `count === 1`. Sprawdzenie i zmniejszenie stanu są atomowe. Druga transakcja czeka
+na blokadę wiersza, potem ponownie ocenia warunek i nic nie zmienia. Nie ma osobnego odczytu
+ani wyższego poziomu izolacji, więc nie ma konfliktów do ponawiania. `npm run reserve-race`
+działa tylko na `shop_test` (sprawdza `current_database()`) z własnym rekordem
+id 2000000001. Wynik: 5 rund, w każdej `[true, false]` albo `[false, true]`, stan 0.
+Ten sam scenariusz (10 rund) jest w testach integracyjnych.
+
+### Źródła (Lab 08)
+
+Materiały wskazane w instrukcji Lab 08: Prisma ORM v7 (Config API, Zmiany w Prisma 7,
+Zarządzanie połączeniami, Seeding, Transakcje, Filtrowanie i sortowanie, Relacje, Akcje
+referencyjne, Własny SQL w migracjach), oficjalny obraz `postgres`, gotowość usług w Compose,
+PostgreSQL 17 (ograniczenia, EXPLAIN). Implementację oparłem na listingach z instrukcji,
+deklaracjach typów zainstalowanych pakietów (`@prisma/adapter-pg`, wygenerowany klient) oraz
+dokumentacji Next.js 16.4.5 w `node_modules/next/dist/docs` (`connection`).
+
 ## Struktura repozytorium (po `git-commands.sh`)
 
 - `main` - początkowy szkielet z `create-next-app` (TypeScript, ESLint, App
@@ -340,4 +479,7 @@ Route Groups, `error` (`retry`).
 - `lab07` (z `main` po Lab 06) - praca Lab 07, scalona do `main` (`git-commands-lab07.sh`,
   tag `lab07-pr`).
 
-Zobacz też `docs/lab-6.md` i `docs/lab-07.md` - ściągi do pokazania na zaliczeniu.
+- `lab08` (z `main` po Lab 07) - praca Lab 08 (`git-commands-lab08.sh`); scalenie do
+  `main` po akceptacji PR.
+
+Zobacz też `docs/lab-6.md`, `docs/lab-07.md` i `docs/lab-08.md` - ściągi do pokazania na zaliczeniu.

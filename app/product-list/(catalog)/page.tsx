@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { connection } from "next/server";
 import { productRepository } from "@/lib/products/repository";
 import { formatPriceZl } from "@/lib/products/format";
 import { PARAM_LABELS, TYPE_LABELS } from "@/lib/products/labels";
@@ -18,6 +19,8 @@ export default async function ProductListPage({
 }: {
   searchParams: Promise<RawSearchParams>;
 }) {
+  // Lab 08: odczyt aktualnych danych z bazy przy każdym żądaniu (bez buforowania).
+  await connection();
   // searchParams to zwykły obiekt (string | string[] | undefined), nie URLSearchParams.
   const raw = await searchParams;
   const { params, invalid } = parseCatalogParams(raw);

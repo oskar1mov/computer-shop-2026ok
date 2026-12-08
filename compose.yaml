@@ -1,0 +1,31 @@
+# Lokalna baza PostgreSQL 17 dla sklepu (Lab 08).
+# Uruchomienie: docker compose up -d --wait   (czeka na healthcheck pg_isready)
+# Zatrzymanie z zachowaniem danych: docker compose stop postgres
+# UWAGA: `docker compose down -v` usuwa wolumen i wszystkie dane.
+name: lab08-ok-shop
+
+services:
+  postgres:
+    image: postgres:17
+    container_name: lab08-ok-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?ustaw POSTGRES_DB w .env}
+      POSTGRES_USER: ${POSTGRES_USER:?ustaw POSTGRES_USER w .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?ustaw POSTGRES_PASSWORD w .env}
+    ports:
+      # tylko lokalnie; 5432 na tej maszynie jest zajęty przez inny kontener
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+      start_period: 5s
+
+volumes:
+  pgdata:
+    name: lab08-ok-pgdata
