@@ -1,6 +1,6 @@
-# Sklep komputerowy - Lab 06-09 (Next.js, PostgreSQL, Prisma, Better Auth)
+# Sklep komputerowy - Lab 06-10 (Next.js, PostgreSQL, Prisma, Better Auth, Vercel)
 
-Projekt zaliczeniowy z przedmiotu **Programowanie back-end**, laboratoria 6-9
+Projekt zaliczeniowy z przedmiotu **Programowanie back-end**, laboratoria 6-10
 (Politechnika Krakowska im. Tadeusza Kościuszki, Wydział Mechaniczny, Katedra
 Informatyki Stosowanej M-07).
 
@@ -641,6 +641,305 @@ sesje, bezpieczeństwo) jako wskazana w instrukcji oraz kod i typy zainstalowany
 dokumentacja Next.js w `node_modules/next/dist/docs` (data security, server actions,
 `revalidatePath`).
 
+## Lab 10 - wdrożenie (Vercel) i utrzymanie
+
+Ściąga: `docs/lab-10.md` (odpowiedzi "Do wyjaśnienia", tabela odbioru 7.1, diagnoza).
+
+### Wdrożona wersja (uzupełnić po odbiorze)
+
+| | |
+|---|---|
+| Stabilny adres Production | `https://<DOMENA>.vercel.app` |
+| SHA odebranego commitu (`git rev-parse HEAD` na `main`) | `<SHA>` |
+| Data publikacji i odbioru | `<RRRR-MM-DD GG:MM>` |
+| Gałąź produkcyjna | `main` (praca na `lab10`, scalenie `--no-ff`, `lab10` zostaje) |
+| Region aplikacji (funkcje Vercel) | `fra1` - Frankfurt (`vercel.json` -> `regions`) |
+| Region bazy | Neon `aws-eu-central-1` - Frankfurt (`<uzupełnić, jeśli inny>`) |
+| Wersja serwera bazy | PostgreSQL 17 (`<wersja z verify-remote-db.sql>`) |
+
+**Uzgodnione odstępstwa:** prowadzący zgodził się, że repozytorium GitHub nie jest wymagane.
+Nie ma więc integracji Vercel-GitHub, GitHub Actions ani PR. Publikacja idzie przez Vercel CLI
+z lokalnego katalogu (`npx vercel --prod`), a SHA pochodzi z lokalnego gita. Zamiast PR
+`lab10 -> main` jest lokalne scalenie `--no-ff` (`git-commands-lab10.sh merge`). Link do PR:
+brak (nie dotyczy).
+
+### Wersje (Lab 10)
+
+| Składnik | Wersja |
+|---|---|
+| Node.js | 24.x (`engines.node`, lokalnie v24.22.2; Vercel: Project Settings -> Node.js 24.x) |
+| npm | 11.19.1 (lokalnie) |
+| Next.js | 16.4.5, Node.js Runtime (bez Edge) |
+| Prisma / @prisma/client / @prisma/adapter-pg | 7.10.1 |
+| pg | 8.23.1 |
+| Better Auth / @better-auth/prisma-adapter | 1.7.7 / 1.7.14 |
+| @vercel/functions | 3.12.2 (`attachDatabasePool`) |
+| @playwright/test | 1.65.2 (dev, rozszerzenie) |
+| Vercel CLI | uruchamiane przez `npx vercel` (sprawdzone: 68.9.0) |
+| PostgreSQL lokalnie | 17.12 (Docker, `lab08-ok-postgres`, 127.0.0.1:5433) |
+
+### Konfiguracja (bez sekretów)
+
+Zmienne opisane w `.env.example`. W Vercel (tylko środowisko **Production**):
+
+| Zmienna | Wartość w Production |
+|---|---|
+| `DATABASE_URL` | adres **pooled** Neon (host z `-pooler`), `sslmode=verify-full` |
+| `BETTER_AUTH_URL` | `https://<DOMENA>.vercel.app` - sam origin, bez `/` |
+| `BETTER_AUTH_SECRET` | nowy, losowy (`openssl rand -base64 32`), inny niż lokalny |
+| `GITHUB_CLIENT_ID`, `GITHUB_CLIENT_SECRET` | osobna produkcyjna OAuth App GitHub |
+| `DB_POOL_MAX` | opcjonalnie; domyślnie 3 |
+
+Żadna zmienna nie ma prefiksu `NEXT_PUBLIC_`. Nie ustawiamy `BETTER_AUTH_TRUSTED_ORIGINS`.
+Zmiana zmiennej w Vercel działa dopiero w **nowym** wdrożeniu (potem ponowny odbiór).
+`MIGRATE_DATABASE_URL` (adres bezpośredni) nie jest zapisywany nigdzie - podaje się go tylko
+skryptowi operatora.
+
+Co zmieniono w kodzie i konfiguracji:
+
+- `package.json`: `engines.node = "24.x"`; `build = prisma generate && next build` - jawne
+  generowanie klienta w buildzie, **bez** `postinstall` (npm 11 domyślnie blokuje skrypty
+  instalacyjne pakietów, a Vercel może używać cache - jawny krok jest pewniejszy). Skrypty
+  `lint`, `test`, `start` bez zmian.
+- `vercel.json`: `framework: nextjs`, `installCommand: npm ci`, `buildCommand: npm run build`,
+  `regions: ["fra1"]`. Migracji i seeda **nie ma** w buildzie.
+- `.vercelignore`: Vercel CLI wysyła pliki z dysku, nie z gita - plik wyklucza `.env*`
+  (poza `.env.example`), `backups/`, `.vercel/`, artefakty (`node_modules`, `.next`,
+  `lib/generated`) i pliki pomocnicze. `scripts/deploy-prod.sh` odmawia publikacji przy
+  niezapisanych zmianach, więc wdrożenie = dokładnie commit `main`.
+- `lib/db-client.ts` + `lib/db-pool.ts`: własna `pg.Pool` przekazana do `PrismaPg`
+  (`max = DB_POOL_MAX`, domyślnie 3; `idleTimeoutMillis` 5 s; `connectionTimeoutMillis`
+  10 s), `attachDatabasePool(pool)` z `@vercel/functions`, obsługa `error` puli bez
+  wypisywania adresu. `disposeExternalPool: true` - `$disconnect()` zamyka pulę.
+- `lib/db.ts`: jeden klient na proces także w produkcji (`globalThis`) - poprawka wykryta
+  pomiarem (dwie pule na proces, patrz `docs/lab-10.md`, diagnoza 2).
+- TLS: `sslmode=verify-full` w adresie; weryfikacja certyfikatu nie jest wyłączana
+  (brak `rejectUnauthorized: false`). `pg` 8.23 i tak traktuje `require` jak `verify-full`
+  (z ostrzeżeniem), więc jawne `verify-full` usuwa ostrzeżenie i niejasność.
+- `app/api/*/route.ts`: jawne `export const runtime = "nodejs"` (domyślne; Edge jest w
+  Next 16 przestarzałe i nie obsługuje sterownika `pg`).
+- `app/api/products`: błąd bazy -> 503 `{"error":"Katalog jest chwilowo niedostępny."}`,
+  w logu tylko operacja i kod (`[api/products] ... (code=P1001)`), bez adresu i SQL.
+- `prisma.config.ts`: `MIGRATE_DATABASE_URL` (bezpośredni) ma pierwszeństwo przed
+  `DATABASE_URL` tylko w procesie CLI; gdy jest ustawiony, `migrate dev`, `migrate reset`,
+  `db push/pull/execute` są blokowane. Testy integracyjne usuwają tę zmienną w podprocesie.
+- Better Auth (`lib/auth-options.ts`): `BETTER_AUTH_URL` musi być samym originem i HTTPS
+  (poza localhost); `trustedOrigins: [BETTER_AUTH_URL]` - jeden, konkretny adres, bez
+  `*.vercel.app`. Cookie sesji: `HttpOnly`, `SameSite=Lax`, przy HTTPS `Secure` i prefiks
+  `__Secure-` (Better Auth wybiera to z `baseURL`). Callback OAuth:
+  `https://<DOMENA>/api/auth/callback/github`. Ochrona CSRF/Origin domyślna (włączona).
+
+### Pula połączeń i limity
+
+- Współdzielony `PrismaClient` działa w obrębie **jednego procesu**; Vercel uruchamia wiele
+  instancji, więc łączna liczba połączeń ~ `instancje x DB_POOL_MAX`.
+- Runtime łączy się przez **pooler Neon** (PgBouncer, tryb transakcyjny, do 10 000 połączeń
+  klientów), więc mała pula na instancję wystarcza. Migracje idą adresem **bezpośrednim**
+  (PgBouncer w trybie transakcyjnym nie nadaje się do blokad doradczych `migrate deploy`).
+- Fluid Compute: jedna instancja obsługuje wiele żądań; `attachDatabasePool` przedłuża
+  życie funkcji (`waitUntil`) do zamknięcia bezczynnych połączeń przed zamrożeniem
+  instancji, żeby nie zostawiać "wiszących" połączeń. Poza Vercel nic nie robi.
+  Ocena: stosujemy - koszt to jedna zależność i kilka linii, zysk to brak wycieku połączeń.
+
+### Procedura: testy -> migracje -> publikacja -> odbiór
+
+Automatyczne: lint, testy, build (lokalnie). Kontrolowane czynności operatora: migracje +
+seed (`scripts/db-deploy.sh`), publikacja (`npx vercel --prod`), odbiór, rollback.
+
+```bash
+# 0. czysty stan na main po scaleniu lab10
+git status                          # brak zmian
+git rev-parse HEAD                  # zapisz SHA
+
+# 1. testy (lokalnie, Docker z lab08-ok-postgres)
+npm ci && npx --no-install prisma generate
+npm run lint && npm test && npm run test:integration
+npm run build && npm run test:e2e && npm run test:browser
+
+# 2. migracje + seed zdalnej bazy (operator; pyta o adres DIRECT i o potwierdzenie "tak")
+bash scripts/db-deploy.sh
+#    potem scripts/verify-remote-db.sql w Neon -> SQL Editor (wszystkie ok = true)
+
+# 3. publikacja tego samego commitu (sprawdza czyste drzewo i main, SHA w metadanych)
+bash scripts/deploy-prod.sh        # = npx vercel deploy --prod --meta commitSha=<SHA>
+
+# 4. odbiór wg docs/lab-10.md (tabela 7.1), wpisanie adresu i SHA wyżej
+```
+
+Gdy migracja się nie powiedzie: **zatrzymaj publikację**, `npx --no-install prisma migrate
+status` + log błędu, napraw migrację nowym commitem (albo `prisma migrate resolve` po
+ręcznej naprawie). Reset wspólnej bazy nie jest procedurą naprawy.
+
+### Odtworzenie bazy od zera
+
+1. Neon -> nowy projekt / gałąź (PostgreSQL 17, Frankfurt), pusta baza.
+2. `bash scripts/db-deploy.sh` z adresem bezpośrednim: `migrate deploy` odtwarza schemat
+   z historii migracji (`20261201152454_catalog`, `20261203150806_auth_cart`) razem z 8
+   CHECK-ami, `COLLATE "C"` na `Product.nameSortKey`, kluczami obcymi i unikalnością
+   koszyka; `db seed` ładuje 4 kategorie i 100 produktów (upsert - nie usuwa kont, sesji
+   ani koszyków; uwaga: przywraca `amount` z pliku).
+3. `scripts/verify-remote-db.sql` - kontrola.
+4. Ewentualnie dane z kopii: patrz "Rozszerzenie: backup i restore".
+
+### Prawa roli runtime (zalecane rozdzielenie ról)
+
+Migracje wykonuje właściciel (`neondb_owner`, DDL). Aplikacja może używać roli tylko z DML.
+Rolę tworzymy w Neon SQL Editor (rola utworzona przez SQL nie dostaje `neon_superuser`,
+w przeciwieństwie do roli z panelu). Hasło generujemy lokalnie (`openssl rand -hex 24`) i
+wpisujemy tylko w edytorze, nie w repo:
+
+```sql
+CREATE ROLE shop_runtime LOGIN PASSWORD '<WYGENEROWANE_HASLO>';
+GRANT CONNECT ON DATABASE neondb TO shop_runtime;
+GRANT USAGE ON SCHEMA public TO shop_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO shop_runtime;
+GRANT USAGE, SELECT, UPDATE ON ALL SEQUENCES IN SCHEMA public TO shop_runtime;
+REVOKE ALL ON "_prisma_migrations" FROM shop_runtime;
+-- tabele i sekwencje z PRZYSZŁYCH migracji (tworzone przez neondb_owner):
+ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA public
+  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO shop_runtime;
+ALTER DEFAULT PRIVILEGES FOR ROLE neondb_owner IN SCHEMA public
+  GRANT USAGE, SELECT, UPDATE ON SEQUENCES TO shop_runtime;
+```
+
+`DATABASE_URL` w Vercel = adres pooled z `shop_runtime`. Sprawdzenie: ostatnie zapytanie
+w `scripts/verify-remote-db.sql`. Wariant minimalny (jeśli rola nie zostanie utworzona):
+aplikacja używa `neondb_owner` - to świadome ograniczenie demonstracji.
+
+### Plan rollbacku
+
+- Mechanizm: `npx vercel rollback` (albo panel -> Deployments -> "Instant Rollback") -
+  natychmiast przełącza domenę na poprzednie wdrożenie Production, bez budowania. Na
+  Hobby tylko do **bezpośrednio poprzedniego** wdrożenia. Alternatywa: `git switch
+  --detach <stary SHA>` + `npx vercel --prod` (nowe wdrożenie starego kodu).
+- Po rollbacku Vercel wyłącza automatyczne przypisywanie domeny nowym wdrożeniom; powrót:
+  `npx vercel promote <url-wdrożenia>` albo nowe `npx vercel --prod`.
+- Rollback cofa **tylko kod**. Nie cofa migracji, danych (koszyki, sesje) ani zmiennych
+  środowiskowych. Przed rollbackiem: czy stary kod działa z aktualnym schematem? Migracje
+  addytywne (nowa kolumna z domyślną wartością, nowa tabela) - zwykle tak; destrukcyjne
+  (usunięcie/zmiana kolumny) - nie: najpierw sprawdzona kopia (`scripts/backup.sh remote`)
+  i plan odzyskania, wdrożenie w dwóch krokach (expand -> contract).
+- Odbiór rollbacku: drobna zmiana UI bez migracji -> publikacja -> rollback -> koszyk
+  zalogowanego użytkownika nadal ten sam (dane w bazie, nie w wdrożeniu).
+
+### Logi, limity i diagnostyka połączeń
+
+- Logi budowania: Vercel -> Project -> Deployments -> wdrożenie -> **Build Logs**
+  (albo `npx vercel inspect <url> --logs`).
+- Logi funkcji: Project -> **Logs** (filtr: Production, poziom Error, ścieżka), albo
+  `npx vercel logs <url>`. Aplikacja loguje operację i kod błędu, nie adres, hasło,
+  cookie, tokeny OAuth ani treść SQL.
+- Limity aplikacji: Vercel -> Usage (Hobby: wywołania funkcji, czas CPU, transfer;
+  limit czasu funkcji). Limity bazy: Neon -> Project -> Monitoring / Usage (compute
+  hours, storage, liczba połączeń), plan Free: autosuspend po ~5 min bezczynności.
+- Rozpoznanie problemu z liczbą połączeń: w logach `code=53300` ("too many connections
+  for role" / "remaining connection slots are reserved"), "timeout exceeded when trying
+  to connect" (pula `pg` pełna dłużej niż `connectionTimeoutMillis`), `ETIMEDOUT`,
+  `P1001`; w bazie:
+  `SELECT usename, application_name, state, count(*) FROM pg_stat_activity GROUP BY 1,2,3;`
+  Neon -> Monitoring -> "Connections". Naprawa: adres pooled, mniejszy `DB_POOL_MAX`,
+  jedna pula na proces (`lib/db.ts`).
+- Uśpiona baza: pierwsze żądanie po przerwie trwa dłużej (wybudzanie compute), dlatego
+  `connectionTimeoutMillis` 10 s.
+
+### Wyniki sprawdzeń Lab 10 (ta maszyna, 2026-12-08)
+
+| Polecenie | Wynik |
+|---|---|
+| Czysty checkout (kopia plików śledzonych, bez `node_modules`, `.next`, `lib/generated`) + `npm ci` | 600 pakietów, OK |
+| `npx --no-install prisma generate` | OK (Prisma Client 7.10.1) |
+| `npm run lint` | 0 błędów, 4 ostrzeżenia `no-img-element` (znane, opisane wyżej) |
+| `npm test` | 49/49 (w tym nowe: adres Better Auth, trustedOrigins, pula) |
+| `npm run build` | OK; wszystkie trasy dynamiczne (ƒ) |
+| `npm start` (czysta kopia, wartości przykładowe z `.env.example`) | `/about` 200, nieznany URL 404, `/api/products` 503 bez szczegółów połączenia |
+| `npm run test:integration` (shop_test) | 30/30 |
+| `npm run test:e2e` (next start + shop_test) | 3/3 |
+| `npm run test:browser` (Playwright, Chromium headless) | 2/2 (trzy przebiegi) |
+| `bash scripts/db-deploy.sh` na lokalnej shop_test | odmowa przy "nie"; przy "tak": deploy, status, seed OK |
+| Bezpiecznik `prisma.config.ts` (`migrate dev`, `db push` z `MIGRATE_DATABASE_URL`) | odmowa |
+| `scripts/verify-remote-db.sql` na shop_test | wszystkie `ok = t` |
+| `bash scripts/backup.sh local` | kopia zgodna (13 metryk), CHECK działa w kopii |
+| `npm run bench` | patrz rozszerzenie niżej |
+| Wdrożenie Vercel, migracje na Neon, odbiór | **do wykonania przez autora** - tabela w `docs/lab-10.md` |
+
+Bez prawdziwego `DATABASE_URL` build kończy się błędem `PrismaConfigEnvError` (zmienne
+muszą istnieć także przy budowaniu; w Vercel są). Do czystego builda wystarczą wartości
+przykładowe - build nie łączy się z bazą.
+
+### Rozszerzenia Lab 10 (wykonane: 3 z 5)
+
+**1. Backup i restore** - `scripts/backup.sh local|remote` (`npm run backup -- local`).
+`pg_dump -Fc` (narzędzia z obrazu `postgres:17`, wersja = serwer) do `backups/` (w
+`.gitignore`, `chmod 600` - kopia ma e-maile i tokeny sesji), odtworzenie do **odrębnej**
+lokalnej bazy `lab08-ok-restore` (usuwanej i tworzonej od nowa, nigdy Production), kontrola
+źródło vs kopia: migracje, liczba kategorii/produktów, suma MD5 katalogu, użytkownicy,
+sesje, koszyki, suma MD5 pozycji koszyków, CHECK-i, klucze obce, `COLLATE "C"`, brak
+sierot, działający CHECK. Tryb `remote` czyta Neon (ukryte wejście adresu,
+`sslmode=verify-full`, CA z systemu macOS montowane do jednorazowego kontenera
+`lab08-ok-backup`). Wynik `local` (2026-12-08): 13/13 metryk zgodnych. Koszt utrzymania:
+kopia ręczna (brak harmonogramu); Neon Free ma też własne odtwarzanie do punktu w czasie
+(krótka historia) - nasz dump jest niezależny od dostawcy.
+
+**2. Pomiar wydajności** - `npm run bench` (`scripts/bench.ts`), tylko lokalna `shop_test`,
+wyniki w `docs/bench-results.json`. Warunki: Apple M1 (8 rdzeni), Node 24.22.2, PostgreSQL
+17.12 w Dockerze (max_connections 100), 100 produktów, klient i serwer na tej samej maszynie
+(brak opóźnienia sieci - w chmurze dochodzi RTT do bazy).
+
+A. Warstwa danych (repozytorium Prisma, 3 rundy x 200 zapytań, współbieżność 20):
+
+| pool max | 1. zapytanie | runda 1 p50 / p95 | runda 3 p50 / p95 | zapytań/s (r3) | max otwartych / czekających |
+|---|---|---|---|---|---|
+| 1 | 14.4 ms | 24.7 / 32.9 ms | 20.0 / 26.7 ms | 965 | 1 / 19 |
+| 3 | 8.4 ms | 9.8 / 17.1 ms | 9.5 / 17.0 ms | 1880 | 3 / 17 |
+| 10 | 9.1 ms | 6.4 / 17.5 ms | 7.1 / 11.2 ms | 2579 | 10 / 10 |
+
+B. HTTP (`next start`, `DB_POOL_MAX=3`, 3 rundy x 200 żądań, współbieżność 10; katalog,
+filtr+sort, szczegóły, `/api/products`): start serwera ~0.7 s, **pierwsze** żądanie
+`/product-list` ~114 ms (ładowanie modułów, nowa pula, 1. połączenie); kolejne rundy:
+p50 56 -> 52 -> 51 ms, p95 88 -> 69 -> 67 ms, 188 -> 230 req/s; błędy 0; połączenia z bazą
+(pg_stat_activity) max **3**, po 6 s bezczynności 0. Przed poprawką `lib/db.ts` ten sam test
+pokazywał max **6** połączeń (dwie pule na proces) - diagnoza 2 w `docs/lab-10.md`.
+Wniosek: przy `max=3` żądania czekają w kolejce puli (waiting 17), ale p95 pozostaje
+niski; zwiększanie puli daje mało, a mnoży połączenia przez liczbę instancji. Koszt
+utrzymania: ręczne uruchomienie, wyniki zależą od maszyny.
+
+**3. Test przeglądarkowy koszyka** - `npm run test:browser` (Playwright 1.65.2, Chromium
+headless instalowany do `node_modules`: `PLAYWRIGHT_BROWSERS_PATH=0 npx --no-install
+playwright install chromium-headless-shell`). Lokalnie, `next start` na porcie 3111 i baza
+`shop_test`. Sprawdza: bez sesji `/basket` prosi o logowanie, dodanie jest odrzucone, w
+bazie 0 pozycji; z sesją: pusty koszyk -> dodanie -> zmiana ilości na 3 -> odrzucenie 0
+(stan w bazie bez zmian) -> usunięcie. Sesja testowa jest zakładana w bazie testowej i
+podpisana losowym sekretem przekazanym tylko temu serwerowi - aplikacja nie ma żadnego
+publicznego obejścia OAuth. Wynik: 2/2 w trzech kolejnych przebiegach (po poprawce
+czekania na hydratację). Koszt: ~100 MB przeglądarki w `node_modules`, ~6 s.
+
+Nie wykonano: automatyczne CI/CD i odrębne środowisko testowe (brak repozytorium GitHub -
+uzgodnione z prowadzącym).
+
+### Ograniczenia (Lab 10)
+
+- Darmowa baza Neon usypia compute po bezczynności - pierwsze żądanie wolniejsze
+  (wybudzanie); limity godzin compute i miejsca planu Free.
+- Vercel Hobby: tylko użytek niekomercyjny, limity funkcji, rollback tylko o jedno
+  wdrożenie wstecz.
+- Preview wyłączone/nieużywane: brak osobnej bazy i OAuth dla podglądów, więc podgląd
+  nie dostaje zmiennych Production (logowanie tam nie działa - świadomie).
+- Brak repozytorium GitHub, PR i CI (uzgodnione) - testy uruchamia operator przed publikacją.
+- Brak zamówień i płatności; `/order-history` to placeholder.
+- Seed przywraca stany magazynowe z pliku (brak zamówień, więc bez skutków ubocznych).
+- Jedna OAuth App na Production: callback tylko dla stabilnej domeny.
+
+### Źródła (Lab 10)
+
+Instrukcja `ProgBackEnd_Lab10.pdf`; dokumentacja Vercel (Git/CLI deployments, plany,
+zmienne środowiskowe, regiony funkcji, Fluid Compute, `@vercel/functions`
+`attachDatabasePool`, logi, Instant Rollback); Prisma 7 (migracje produkcyjne,
+`prisma.config.ts`, adapter `@prisma/adapter-pg`, wdrożenie na Vercel); Neon (pooled vs
+direct, regiony, role); Better Auth (opcje, `trustedOrigins`, GitHub, Next.js); kod
+zainstalowanych pakietów (`better-auth/dist/context/helpers.mjs`, `cookies/index.mjs`,
+`@vercel/functions/db-connections`, `pg-connection-string`); dokumentacja Next.js w
+`node_modules/next/dist/docs` (`runtime`, Edge Runtime).
+
 ## Struktura repozytorium (po `git-commands.sh`)
 
 - `main` - początkowy szkielet z `create-next-app` (TypeScript, ESLint, App
@@ -661,4 +960,7 @@ dokumentacja Next.js w `node_modules/next/dist/docs` (data security, server acti
 
 - `lab09` (z `main` po Lab 08) - praca Lab 09 (`git-commands-lab09.sh`); PR do `main`.
 
-Zobacz też `docs/lab-09.md`, `docs/lab-6.md`, `docs/lab-07.md` i `docs/lab-08.md` - ściągi do pokazania na zaliczeniu.
+- `lab10` (z `main` po Lab 09) - praca Lab 10 (`git-commands-lab10.sh`); scalenie do `main`
+  (`--no-ff`, `git-commands-lab10.sh merge`), `lab10` zostaje. Wdrażany jest commit `main`.
+
+Zobacz też `docs/lab-10.md`, `docs/lab-09.md`, `docs/lab-6.md`, `docs/lab-07.md` i `docs/lab-08.md` - ściągi do pokazania na zaliczeniu.

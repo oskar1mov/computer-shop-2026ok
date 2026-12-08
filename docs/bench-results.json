@@ -1,0 +1,168 @@
+{
+  "conditions": {
+    "date": "2026-12-08T17:26:30.685Z",
+    "node": "v24.22.2",
+    "cpu": "Apple M1",
+    "cores": 8,
+    "postgres": "17.12 (Debian 17.12-1.pgdg13+1)",
+    "maxConnections": 100,
+    "database": "shop_test (Docker, 127.0.0.1:5433), 100 produktów"
+  },
+  "dataLayer": {
+    "total": 200,
+    "concurrency": 20,
+    "rounds": 3,
+    "results": [
+      {
+        "poolMax": 1,
+        "firstMs": 16.1,
+        "rounds": [
+          {
+            "n": 200,
+            "min": 20.8,
+            "p50": 24.1,
+            "p95": 32.1,
+            "max": 36.8,
+            "avg": 24.9,
+            "rps": 791
+          },
+          {
+            "n": 200,
+            "min": 18.9,
+            "p50": 23.2,
+            "p95": 36.3,
+            "max": 36.5,
+            "avg": 24.9,
+            "rps": 791
+          },
+          {
+            "n": 200,
+            "min": 16.4,
+            "p50": 19.6,
+            "p95": 22.6,
+            "max": 22.9,
+            "avg": 19.7,
+            "rps": 996
+          }
+        ],
+        "maxOpenConnections": 1,
+        "maxWaiting": 19
+      },
+      {
+        "poolMax": 3,
+        "firstMs": 8.4,
+        "rounds": [
+          {
+            "n": 200,
+            "min": 7.7,
+            "p50": 9.7,
+            "p95": 15.2,
+            "max": 18.7,
+            "avg": 10.8,
+            "rps": 1822
+          },
+          {
+            "n": 200,
+            "min": 5.2,
+            "p50": 9.7,
+            "p95": 15.9,
+            "max": 17.9,
+            "avg": 10.3,
+            "rps": 1894
+          },
+          {
+            "n": 200,
+            "min": 5.5,
+            "p50": 9.9,
+            "p95": 13.6,
+            "max": 14.2,
+            "avg": 10.3,
+            "rps": 1910
+          }
+        ],
+        "maxOpenConnections": 3,
+        "maxWaiting": 17
+      },
+      {
+        "poolMax": 10,
+        "firstMs": 12.4,
+        "rounds": [
+          {
+            "n": 200,
+            "min": 3.6,
+            "p50": 7.4,
+            "p95": 22.1,
+            "max": 25.7,
+            "avg": 9.5,
+            "rps": 2060
+          },
+          {
+            "n": 200,
+            "min": 3.7,
+            "p50": 6.8,
+            "p95": 10.5,
+            "max": 12.3,
+            "avg": 7.2,
+            "rps": 2727
+          },
+          {
+            "n": 200,
+            "min": 4.2,
+            "p50": 6.7,
+            "p95": 10,
+            "max": 12.2,
+            "avg": 7,
+            "rps": 2783
+          }
+        ],
+        "maxOpenConnections": 10,
+        "maxWaiting": 10
+      }
+    ]
+  },
+  "http": {
+    "poolMax": 3,
+    "serverReadyMs": 941,
+    "firstMs": 121.3,
+    "total": 200,
+    "concurrency": 10,
+    "paths": [
+      "/product-list",
+      "/product-list?type=gpu&sort=newest",
+      "/product-list/42",
+      "/api/products?type=ram"
+    ],
+    "rounds": [
+      {
+        "n": 200,
+        "min": 7.8,
+        "p50": 56.1,
+        "p95": 96.7,
+        "max": 162.5,
+        "avg": 52.9,
+        "rps": 188
+      },
+      {
+        "n": 200,
+        "min": 7.7,
+        "p50": 54.7,
+        "p95": 124.7,
+        "max": 175,
+        "avg": 52.9,
+        "rps": 188
+      },
+      {
+        "n": 200,
+        "min": 8.9,
+        "p50": 59.7,
+        "p95": 80.7,
+        "max": 94.1,
+        "avg": 51.8,
+        "rps": 193
+      }
+    ],
+    "maxConn": 3,
+    "connAfterIdle": 0,
+    "errors": 0
+  }
+}

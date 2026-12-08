@@ -30,8 +30,12 @@ export async function recreateSchemaFromMigrations(prisma: PrismaClient): Promis
   await assertConnectedToTestDb(prisma);
   await prisma.$executeRawUnsafe('DROP SCHEMA IF EXISTS "public" CASCADE');
   await prisma.$executeRawUnsafe('CREATE SCHEMA "public"');
+  // MIGRATE_DATABASE_URL (adres zdalnej bazy z db-deploy.sh) ma w prisma.config.ts
+  // pierwszeństwo - usuwamy go, żeby migracja testowa trafiła wyłącznie w shop_test.
+  const { MIGRATE_DATABASE_URL: _ignored, ...baseEnv } = process.env;
+  void _ignored;
   const result = spawnSync("npx", ["--no-install", "prisma", "migrate", "deploy"], {
-    env: { ...process.env, DATABASE_URL: testDatabaseUrl() },
+    env: { ...baseEnv, DATABASE_URL: testDatabaseUrl() },
     encoding: "utf8",
   });
   if (result.status !== 0) {

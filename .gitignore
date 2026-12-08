@@ -51,3 +51,10 @@ next-env.d.ts
 
 # klient Prisma generowany poleceniem `npx --no-install prisma generate`
 /lib/generated/
+
+# kopie baz (scripts/backup.sh) - zawierają dane osobowe i tokeny sesji
+/backups/
+
+# Playwright (rozszerzenie Lab 10)
+/test-results/
+/playwright-report/

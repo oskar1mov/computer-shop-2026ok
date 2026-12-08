@@ -5,7 +5,8 @@ import { readFile } from "node:fs/promises";
 import { createPrismaClient } from "../lib/db-client.ts";
 import { seedCatalog } from "./seed-catalog.ts";
 
-const prisma = createPrismaClient(process.env.DATABASE_URL);
+// Seed uruchamiany przez scripts/db-deploy.sh używa tego samego adresu migracyjnego co CLI.
+const prisma = createPrismaClient(process.env.MIGRATE_DATABASE_URL || process.env.DATABASE_URL);
 
 try {
   const raw = JSON.parse(await readFile(new URL("../data/products.json", import.meta.url), "utf8"));
