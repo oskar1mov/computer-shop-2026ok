@@ -41,7 +41,7 @@ export async function recreateSchemaFromMigrations(prisma: PrismaClient): Promis
 
 export async function truncateCatalog(prisma: PrismaClient): Promise<void> {
   await assertConnectedToTestDb(prisma);
-  await prisma.$executeRawUnsafe('TRUNCATE "Product", "Category" RESTART IDENTITY');
+  await prisma.$executeRawUnsafe('TRUNCATE "CartItem", "Product", "Category" RESTART IDENTITY');
 }
 
 export function createTestClient(): PrismaClient {
