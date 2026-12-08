@@ -29,10 +29,20 @@ export async function GET(request: Request) {
     );
   }
 
-  const products = await productRepository.getProducts({
-    type: typeParam ?? undefined,
-    sort: (sortParam as SortOrder | null) ?? undefined,
-  });
-
-  return NextResponse.json(products, { status: 200 });
+  try {
+    const products = await productRepository.getProducts({
+      type: typeParam ?? undefined,
+      sort: (sortParam as SortOrder | null) ?? undefined,
+    });
+    return NextResponse.json(products, { status: 200 });
+  } catch (error) {
+    // Lab 10: log wskazuje operację i kod błędu (np. ECONNREFUSED, P1001, 53300 = za dużo
+    // połączeń), bez adresu bazy i treści SQL. Użytkownik dostaje ogólny komunikat.
+    const code = (error as { code?: string }).code ?? (error as Error).name;
+    console.error(`[api/products] odczyt katalogu nie powiódł się (code=${code})`);
+    return NextResponse.json({ error: "Katalog jest chwilowo niedostępny." }, { status: 503 });
+  }
 }
+
+// Lab 10: PrismaPg i pg wymagają Node.js Runtime (domyślny); Edge nie obsługuje sterownika pg.
+export const runtime = "nodejs";

@@ -4,9 +4,12 @@
   "private": true,
   "type": "module",
   "author": "Oskar Karimov",
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "prisma generate && next build",
     "start": "next start",
     "lint": "eslint",
     "test": "node --test \"lib/**/__tests__/*.test.ts\"",
@@ -19,12 +22,16 @@
     "set-amount": "tsx scripts/set-amount.ts",
     "reserve-race": "tsx scripts/reserve-race.ts",
     "test:e2e": "tsx --conditions=react-server --test \"tests/e2e/*.test.ts\"",
-    "demo:cart": "tsx --conditions=react-server scripts/demo-cart.ts"
+    "demo:cart": "tsx --conditions=react-server scripts/demo-cart.ts",
+    "backup": "bash scripts/backup.sh",
+    "bench": "tsx scripts/bench.ts",
+    "test:browser": "playwright test"
   },
   "dependencies": {
     "@better-auth/prisma-adapter": "1.7.14",
     "@prisma/adapter-pg": "7.10.1",
     "@prisma/client": "7.10.1",
+    "@vercel/functions": "3.12.2",
     "better-auth": "1.7.7",
     "dotenv": "18.0.10",
     "next": "^16.4.5",
@@ -34,6 +41,7 @@
     "server-only": "^0.0.1"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.2",
     "@types/node": "^20",
     "@types/pg": "8.23.1",
     "@types/react": "^19",

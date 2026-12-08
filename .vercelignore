@@ -1,0 +1,18 @@
+# Lab 10: czego `npx vercel --prod` NIE wysyła z lokalnego katalogu.
+# Sekrety i dane lokalne:
+.env
+.env.*
+!.env.example
+backups/
+.vercel/
+# artefakty lokalne (Vercel buduje od zera: npm ci + npm run build):
+node_modules/
+.next/
+lib/generated/
+test-results/
+playwright-report/
+*.tsbuildinfo
+# pliki pomocnicze spoza repozytorium:
+PLAN.md
+git-commands*.sh
+_vcs-stages/
