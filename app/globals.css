@@ -373,3 +373,119 @@ main h1 {
 .product-details .product-stock.unavailable {
   color: #f08a8a;
 }
+
+/* ---- Lab 09: konto, koszyk ---- */
+
+.user-menu {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0;
+  width: 100%;
+  justify-content: flex-end;
+  font-size: 0.9rem;
+}
+
+.auth-control {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.auth-control button,
+.add-to-cart button,
+.cart-controls button,
+.cart-controls input {
+  font: inherit;
+  padding: 0.4rem 0.6rem;
+  border-radius: 4px;
+  border: 1px solid #bcbcb7;
+}
+
+.auth-control button,
+.add-to-cart button,
+.cart-controls button {
+  background: #e5e5e1;
+  color: #16161a;
+  cursor: pointer;
+}
+
+.auth-control button:disabled,
+.add-to-cart button:disabled,
+.cart-controls button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.field-error {
+  color: #f08a8a;
+  font-size: 0.85rem;
+}
+
+.field-ok {
+  color: #9be89b;
+  font-size: 0.85rem;
+}
+
+.field-error:empty,
+.field-ok:empty {
+  margin: 0;
+}
+
+.field-ok a,
+.cart-line a {
+  color: #ffffff;
+}
+
+.cart-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.cart-line {
+  display: flex;
+  gap: 1rem;
+  background: #16161a;
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.cart-line h2 {
+  font-size: 1.1rem;
+  margin: 0;
+}
+
+.cart-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+
+.cart-controls form {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.cart-controls input {
+  width: 5rem;
+}
+
+.cart-controls p {
+  width: 100%;
+  margin: 0;
+}
+
+.cart-total,
+.sessions {
+  background: #16161a;
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.sessions h2 {
+  font-size: 1.1rem;
+  margin-top: 0;
+}

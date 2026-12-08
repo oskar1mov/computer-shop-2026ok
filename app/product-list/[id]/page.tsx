@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import AddToCartButton from "@/app/components/AddToCartButton";
 import { connection } from "next/server";
 import { productRepository } from "@/lib/products/repository";
 import { formatDateUtc, formatPriceZl } from "@/lib/products/format";
@@ -83,6 +84,8 @@ export default async function ProductDetailsPage({ params }: Props) {
           <dd>{product.description || "Brak opisu."}</dd>
         </dl>
       </div>
+
+      <AddToCartButton productId={product.id} productName={product.name} available={available} />
     </article>
   );
 }
