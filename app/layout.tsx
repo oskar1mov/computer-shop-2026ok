@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import NavLink from "./components/NavLink";
+import UserMenu from "./components/UserMenu";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -9,7 +10,7 @@ export const metadata: Metadata = {
     template: "%s | Sklep komputerowy",
   },
   description:
-    "Projekt zaliczeniowy z przedmiotu Programowanie back-end (lab. 6-7) - Politechnika Krakowska.",
+    "Projekt zaliczeniowy z przedmiotu Programowanie back-end (lab. 6-9) - Politechnika Krakowska.",
 };
 
 export default function RootLayout({
@@ -47,12 +48,13 @@ export default function RootLayout({
                 </li>
               </ul>
             </nav>
+            <UserMenu />
           </header>
           <main>{children}</main>
         </div>
         <footer id="main-footer">
           &copy; {new Date().getFullYear()} Oskar Karimov - Politechnika Krakowska,
-          Programowanie back-end, laboratoria 6-7
+          Programowanie back-end, laboratoria 6-9
         </footer>
       </body>
     </html>

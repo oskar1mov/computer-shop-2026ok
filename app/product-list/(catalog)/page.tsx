@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import AddToCartButton from "@/app/components/AddToCartButton";
 import { connection } from "next/server";
 import { productRepository } from "@/lib/products/repository";
 import { formatPriceZl } from "@/lib/products/format";
@@ -122,6 +123,11 @@ export default async function ProductListPage({
               >
                 {product.amount > 0 ? `Dostępny (${product.amount} szt.)` : "Niedostępny"}
               </p>
+              <AddToCartButton
+                productId={product.id}
+                productName={product.name}
+                available={product.amount > 0}
+              />
             </li>
           ))}
         </ul>
