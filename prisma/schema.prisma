@@ -1,5 +1,6 @@
-// Model katalogu sklepu (Lab 08). Ograniczenia CHECK i COLLATE "C" nie są wyrażalne
-// w schemacie Prisma 7 - są w SQL migracji prisma/migrations/*_catalog/migration.sql.
+// Modele sklepu: katalog (Lab 08), uwierzytelnianie Better Auth i koszyk (Lab 09).
+// Ograniczenia CHECK i COLLATE "C" nie są wyrażalne w schemacie Prisma 7 - są w SQL
+// migracji prisma/migrations/*_catalog i *_auth_cart.
 
 generator client {
   provider = "prisma-client"
@@ -20,12 +21,12 @@ model Category {
 
 model Product {
   /// id z pliku JSON (1..2147483647), bez autoincrement - zachowuje istniejące URL
-  id          Int      @id
+  id          Int        @id
   /// 10 wielkich liter ASCII lub cyfr (CHECK w migracji); @unique tworzy indeks
-  code        String   @unique
+  code        String     @unique
   name        String
   /// klucz sortowania z Lab 06 (NFC + małe litery); kolumna z COLLATE "C"
-  nameSortKey String   @db.Text
+  nameSortKey String     @db.Text
   description String
   image       String
   /// grosze, 0..2147483647 (CHECK >= 0, górną granicę daje typ integer)
@@ -33,12 +34,105 @@ model Product {
   /// sztuki, 0..2147483647
   amount      Int
   /// data źródłowa UTC z milisekundami
-  date        DateTime @db.Timestamptz(3)
+  date        DateTime   @db.Timestamptz(3)
   categoryId  Int
-  category    Category @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  category    Category   @relation(fields: [categoryId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  cartItems   CartItem[]
 
   // Indeksy pod zapytania katalogu (filtr kategorii + oba porządki sortowania):
   @@index([categoryId])
   @@index([nameSortKey, id])
   @@index([date(sort: Desc), id])
+}
+
+// ---- Better Auth (wynik `auth generate`, scalony ręcznie; nie zmieniać nazw pól) ----
+
+model User {
+  id            String    @id
+  name          String
+  email         String
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  cart          Cart?
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
+
+// ---- Koszyk (Lab 09) ----
+
+model Cart {
+  id        Int        @id @default(autoincrement())
+  /// ID użytkownika Better Auth (nie ID GitHub, nie e-mail); jeden koszyk na użytkownika
+  userId    String     @unique
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime   @default(now())
+  updatedAt DateTime   @updatedAt
+  items     CartItem[]
+}
+
+model CartItem {
+  id        Int     @id @default(autoincrement())
+  cartId    Int
+  cart      Cart    @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  productId Int
+  /// produktu leżącego w czyimś koszyku nie można usunąć
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+  /// 1..99 (CHECK w migracji auth_cart); stan magazynowy sprawdza serwer
+  quantity  Int
+
+  @@unique([cartId, productId])
+  @@index([productId])
 }
